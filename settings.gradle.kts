@@ -14,5 +14,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "ZAndroidTvRemote"
+rootProject.name = "OmniRemoteTV"
 include(":app")

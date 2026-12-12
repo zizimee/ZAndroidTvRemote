@@ -1,7 +1,10 @@
 package com.don
 
+import android.content.Intent
 import android.os.Bundle
+import android.provider.Settings
 import android.view.HapticFeedbackConstants
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
@@ -27,6 +30,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -36,21 +40,21 @@ import kotlin.math.abs
 
 class MainActivity : ComponentActivity() {
 
-    private lateinit var discoveryManager: TvDiscoveryManager
-    private lateinit var remoteClient: TvRemoteClient
+    private lateinit var discoveryManager: MultiProtocolDiscoveryManager
+    private lateinit var remoteClient: UniversalTvClient
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
         val certManager = CertificateManager(this)
-        discoveryManager = TvDiscoveryManager(this)
-        remoteClient = TvRemoteClient(certManager)
+        discoveryManager = MultiProtocolDiscoveryManager(this)
+        remoteClient = UniversalTvClient(this, certManager)
 
         setContent {
             MaterialTheme(
                 colorScheme = darkColorScheme(
-                    background = Color(0xFF121212),
-                    surface = Color(0xFF1E1E1E),
+                    background = Color(0xFF0F172A),
+                    surface = Color(0xFF1E293B),
                     primary = Color(0xFF38BDF8),
                     onBackground = Color.White,
                     onSurface = Color.White
@@ -60,7 +64,7 @@ class MainActivity : ComponentActivity() {
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
                 ) {
-                    ZAndroidTvRemoteApp(
+                    OmniRemoteApp(
                         discoveryManager = discoveryManager,
                         remoteClient = remoteClient
                     )
@@ -86,17 +90,19 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-fun ZAndroidTvRemoteApp(
-    discoveryManager: TvDiscoveryManager,
-    remoteClient: TvRemoteClient
+fun OmniRemoteApp(
+    discoveryManager: MultiProtocolDiscoveryManager,
+    remoteClient: UniversalTvClient
 ) {
     val connectionState by remoteClient.state.collectAsState()
     val discoveredTvs by discoveryManager.discoveredTvs.collectAsState()
+    val lastTv = remember { remoteClient.getLastConnectedTv() }
 
     when (val state = connectionState) {
         is ConnectionState.Disconnected, is ConnectionState.Error -> {
             DeviceDiscoveryScreen(
                 tvList = discoveredTvs,
+                lastConnectedTv = lastTv,
                 errorMessage = (state as? ConnectionState.Error)?.message,
                 onSelectTv = { remoteClient.connectToTv(it) },
                 onRefresh = {
@@ -106,26 +112,30 @@ fun ZAndroidTvRemoteApp(
             )
         }
         is ConnectionState.Connecting -> {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    CircularProgressIndicator(color = Color(0xFF38BDF8))
-                    Spacer(modifier = Modifier.height(16.dp))
-                    Text("Android TV에 연결 중...", color = Color.White, fontSize = 16.sp)
-                }
-            }
+            StatusLoadingScreen(
+                title = "Connecting to ${state.tvName}...",
+                subtitle = "Establishing secure local Wi-Fi session"
+            )
+        }
+        is ConnectionState.Reconnecting -> {
+            StatusLoadingScreen(
+                title = "Reconnecting to ${state.tvName}...",
+                subtitle = "Auto-recovery attempt ${state.attempt} of 4"
+            )
         }
         is ConnectionState.PairingRequired -> {
-            PairingPinDialogScreen(
-                tvName = state.tvName,
+            PairingPinScreen(
+                tv = state.tv,
                 onSubmitPin = { pin -> remoteClient.submitPairingPin(pin) },
                 onCancel = { remoteClient.disconnect() }
             )
         }
         is ConnectionState.Connected -> {
             RemoteControlScreen(
-                tvName = state.tvName,
+                tv = state.tv,
                 onSendKey = { key -> remoteClient.sendKey(key) },
                 onSendText = { text -> remoteClient.sendText(text) },
+                onLaunchOtt = { app -> remoteClient.launchOttApp(app) },
                 onDisconnect = { remoteClient.disconnect() }
             )
         }
@@ -133,8 +143,22 @@ fun ZAndroidTvRemoteApp(
 }
 
 @Composable
+fun StatusLoadingScreen(title: String, subtitle: String) {
+    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(24.dp)) {
+            CircularProgressIndicator(color = Color(0xFF38BDF8))
+            Spacer(modifier = Modifier.height(18.dp))
+            Text(title, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(subtitle, color = Color.Gray, fontSize = 13.sp)
+        }
+    }
+}
+
+@Composable
 fun DeviceDiscoveryScreen(
     tvList: List<DiscoveredTv>,
+    lastConnectedTv: DiscoveredTv?,
     errorMessage: String?,
     onSelectTv: (DiscoveredTv) -> Unit,
     onRefresh: () -> Unit
@@ -144,8 +168,9 @@ fun DeviceDiscoveryScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(24.dp)
+            .padding(22.dp)
     ) {
+        // Header
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -153,20 +178,39 @@ fun DeviceDiscoveryScreen(
         ) {
             Column {
                 Text(
-                    text = "ZAndroidTvRemote",
+                    text = "OmniRemote TV",
                     fontSize = 24.sp,
                     fontWeight = FontWeight.Bold,
                     color = Color.White
                 )
                 Text(
-                    text = "같은 Wi-Fi의 Android TV를 선택하세요",
-                    fontSize = 13.sp,
-                    color = Color.Gray
+                    text = "Universal Smart TV & Streaming Controller",
+                    fontSize = 12.sp,
+                    color = Color(0xFF94A3B8)
                 )
             }
-            IconButton(onClick = onRefresh) {
-                Icon(Icons.Default.Refresh, contentDescription = "새로고침", tint = Color(0xFF38BDF8))
+            IconButton(
+                onClick = onRefresh,
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(Color(0xFF1E293B))
+            ) {
+                Icon(Icons.Default.Refresh, contentDescription = "Scan Again", tint = Color(0xFF38BDF8))
             }
+        }
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        // Supported Protocols Strip
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            PlatformPill("Android TV", Color(0xFF38BDF8))
+            PlatformPill("Roku", Color(0xFFA855F7))
+            PlatformPill("Samsung", Color(0xFF3B82F6))
+            PlatformPill("webOS", Color(0xFFEC4899))
+            PlatformPill("Fire TV", Color(0xFFF59E0B))
         }
 
         Spacer(modifier = Modifier.height(16.dp))
@@ -185,6 +229,31 @@ fun DeviceDiscoveryScreen(
             }
         }
 
+        // Quick Reconnect Card if previously paired
+        if (lastConnectedTv != null) {
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 14.dp)
+                    .clickable { onSelectTv(lastConnectedTv) },
+                shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF1E3A5F))
+            ) {
+                Row(
+                    modifier = Modifier.padding(14.dp).fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Default.History, contentDescription = null, tint = Color(0xFF38BDF8))
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Quick Reconnect", color = Color(0xFF38BDF8), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Text(lastConnectedTv.name, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    Text("CONNECT", color = Color(0xFF38BDF8), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+
         if (tvList.isEmpty()) {
             Box(
                 modifier = Modifier
@@ -199,10 +268,10 @@ fun DeviceDiscoveryScreen(
                         strokeWidth = 3.dp
                     )
                     Spacer(modifier = Modifier.height(16.dp))
-                    Text("주변 Android TV 검색 중...", color = Color.LightGray)
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Text("Scanning Wi-Fi for Smart TVs...", color = Color.LightGray, fontSize = 15.sp)
+                    Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        "TV와 스마트폰이 동일한 Wi-Fi에 연결되어 있어야 합니다.",
+                        "Make sure your phone and TV are connected to the same Wi-Fi network.",
                         color = Color.Gray,
                         fontSize = 12.sp,
                         textAlign = TextAlign.Center
@@ -212,7 +281,7 @@ fun DeviceDiscoveryScreen(
         } else {
             LazyColumn(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 items(tvList) { tv ->
                     Card(
@@ -224,28 +293,36 @@ fun DeviceDiscoveryScreen(
                     ) {
                         Row(
                             modifier = Modifier
-                                .padding(18.dp)
+                                .padding(16.dp)
                                 .fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(
-                                Icons.Default.Tv,
-                                contentDescription = null,
-                                tint = Color(0xFF38BDF8),
-                                modifier = Modifier.size(32.dp)
-                            )
-                            Spacer(modifier = Modifier.width(16.dp))
+                            Box(
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(Color(tv.platform.badgeColor).copy(alpha = 0.15f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    Icons.Default.Tv,
+                                    contentDescription = null,
+                                    tint = Color(tv.platform.badgeColor),
+                                    modifier = Modifier.size(26.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(14.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = tv.name,
-                                    fontSize = 17.sp,
+                                    fontSize = 16.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = Color.White
                                 )
                                 Text(
-                                    text = "${tv.host}:${tv.port}",
-                                    fontSize = 13.sp,
-                                    color = Color.LightGray
+                                    text = "${tv.platform.displayName} · ${tv.host}",
+                                    fontSize = 12.sp,
+                                    color = Color(0xFF94A3B8)
                                 )
                             }
                             Icon(
@@ -266,36 +343,65 @@ fun DeviceDiscoveryScreen(
         ) {
             Icon(Icons.Default.Add, contentDescription = null, tint = Color(0xFF38BDF8))
             Spacer(modifier = Modifier.width(8.dp))
-            Text("IP 주소 직접 입력", color = Color(0xFF38BDF8))
+            Text("Add TV Manually by IP", color = Color(0xFF38BDF8))
         }
     }
 
     if (showManualIpDialog) {
         var ipInput by remember { mutableStateOf("") }
+        var selectedPlatform by remember { mutableStateOf(TvPlatform.ANDROID_TV) }
+
         AlertDialog(
             onDismissRequest = { showManualIpDialog = false },
-            title = { Text("TV IP 주소 입력") },
+            title = { Text("Manual TV Connection") },
             text = {
-                OutlinedTextField(
-                    value = ipInput,
-                    onValueChange = { ipInput = it },
-                    label = { Text("예: 192.168.0.15") },
-                    singleLine = true
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    OutlinedTextField(
+                        value = ipInput,
+                        onValueChange = { ipInput = it },
+                        label = { Text("TV IP Address (e.g. 192.168.1.25)") },
+                        singleLine = true
+                    )
+                    Text("Select TV System:", fontSize = 12.sp, color = Color.Gray)
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        TvPlatform.entries.forEach { platform ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { selectedPlatform = platform }
+                                    .padding(vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                RadioButton(
+                                    selected = selectedPlatform == platform,
+                                    onClick = { selectedPlatform = platform }
+                                )
+                                Text(platform.displayName, fontSize = 14.sp)
+                            }
+                        }
+                    }
+                }
             },
             confirmButton = {
                 TextButton(onClick = {
                     if (ipInput.isNotBlank()) {
                         showManualIpDialog = false
-                        onSelectTv(DiscoveredTv("Android TV (${ipInput.trim()})", ipInput.trim(), 6466))
+                        onSelectTv(
+                            DiscoveredTv(
+                                name = "${selectedPlatform.displayName} (${ipInput.trim()})",
+                                host = ipInput.trim(),
+                                port = selectedPlatform.defaultPort,
+                                platform = selectedPlatform
+                            )
+                        )
                     }
                 }) {
-                    Text("연결")
+                    Text("Connect")
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showManualIpDialog = false }) {
-                    Text("취소")
+                    Text("Cancel")
                 }
             }
         )
@@ -303,8 +409,20 @@ fun DeviceDiscoveryScreen(
 }
 
 @Composable
-fun PairingPinDialogScreen(
-    tvName: String,
+fun PlatformPill(name: String, color: Color) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(color.copy(alpha = 0.14f))
+            .padding(horizontal = 8.dp, vertical = 4.dp)
+    ) {
+        Text(text = name, color = color, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+@Composable
+fun PairingPinScreen(
+    tv: DiscoveredTv,
     onSubmitPin: (String) -> Unit,
     onCancel: () -> Unit
 ) {
@@ -325,14 +443,15 @@ fun PairingPinDialogScreen(
         )
         Spacer(modifier = Modifier.height(16.dp))
         Text(
-            text = "$tvName 페어링",
+            text = "Pair with ${tv.name}",
             fontSize = 22.sp,
             fontWeight = FontWeight.Bold,
-            color = Color.White
+            color = Color.White,
+            textAlign = TextAlign.Center
         )
         Spacer(modifier = Modifier.height(8.dp))
         Text(
-            text = "TV 화면 우측 하단에 표시된 6자리 코드를 입력하세요.",
+            text = "Enter the 6-character code displayed on your TV screen.",
             fontSize = 14.sp,
             color = Color.LightGray,
             textAlign = TextAlign.Center
@@ -342,7 +461,7 @@ fun PairingPinDialogScreen(
         OutlinedTextField(
             value = pinCode,
             onValueChange = { if (it.length <= 6) pinCode = it.uppercase() },
-            label = { Text("6자리 코드 (예: A1B2C3)") },
+            label = { Text("6-Digit Code (e.g. A1B2C3)") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
         )
@@ -358,7 +477,7 @@ fun PairingPinDialogScreen(
                 modifier = Modifier.weight(1f).height(50.dp),
                 shape = RoundedCornerShape(12.dp)
             ) {
-                Text("취소")
+                Text("Cancel")
             }
             Button(
                 onClick = { onSubmitPin(pinCode) },
@@ -367,7 +486,7 @@ fun PairingPinDialogScreen(
                 shape = RoundedCornerShape(12.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF38BDF8))
             ) {
-                Text("페어링 확인", color = Color.Black, fontWeight = FontWeight.Bold)
+                Text("Pair Now", color = Color.Black, fontWeight = FontWeight.Bold)
             }
         }
     }
@@ -375,28 +494,46 @@ fun PairingPinDialogScreen(
 
 @Composable
 fun RemoteControlScreen(
-    tvName: String,
+    tv: DiscoveredTv,
     onSendKey: (TvKeyCode) -> Unit,
     onSendText: (String) -> Unit,
+    onLaunchOtt: (OttApp) -> Unit,
     onDisconnect: () -> Unit
 ) {
+    val context = LocalContext.current
     val view = LocalView.current
     var isTouchpadMode by remember { mutableStateOf(false) }
     var showKeyboardDialog by remember { mutableStateOf(false) }
 
-    fun triggerKey(key: TvKeyCode) {
+    fun triggerHaptic() {
         view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+    }
+
+    fun triggerKey(key: TvKeyCode) {
+        triggerHaptic()
         onSendKey(key)
+    }
+
+    fun openScreenMirroring() {
+        triggerHaptic()
+        try {
+            context.startActivity(Intent(Settings.ACTION_CAST_SETTINGS).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK
+            })
+        } catch (e: Exception) {
+            Toast.makeText(context, "Open Quick Settings > Screen Cast to mirror", Toast.LENGTH_SHORT).show()
+        }
     }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF121212))
-            .padding(horizontal = 20.dp, vertical = 16.dp),
+            .background(Color(0xFF0F172A))
+            .padding(horizontal = 20.dp, vertical = 14.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.SpaceBetween
     ) {
+        // 1. Top Header Bar (Power, Connected Device Switcher, Keyboard)
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -409,7 +546,7 @@ fun RemoteControlScreen(
                     .clip(CircleShape)
                     .background(Color(0xFF7F1D1D))
             ) {
-                Icon(Icons.Default.PowerSettingsNew, contentDescription = "전원", tint = Color(0xFFFCA5A5))
+                Icon(Icons.Default.PowerSettingsNew, contentDescription = "Power", tint = Color(0xFFFCA5A5))
             }
 
             Column(
@@ -417,74 +554,116 @@ fun RemoteControlScreen(
                 modifier = Modifier.clickable { onDisconnect() }
             ) {
                 Text(
-                    text = tvName,
+                    text = tv.name,
                     color = Color.White,
                     fontSize = 16.sp,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "연결됨 (탭하여 기기 변경)",
+                    text = "Connected · Tap to Switch TV",
                     color = Color(0xFF38BDF8),
                     fontSize = 11.sp
                 )
             }
 
             IconButton(
-                onClick = { showKeyboardDialog = true },
+                onClick = {
+                    triggerHaptic()
+                    showKeyboardDialog = true
+                },
                 modifier = Modifier
                     .size(44.dp)
                     .clip(CircleShape)
                     .background(Color(0xFF1E293B))
             ) {
-                Icon(Icons.Default.Keyboard, contentDescription = "키보드 입력", tint = Color.White)
+                Icon(Icons.Default.Keyboard, contentDescription = "Fast Keyboard", tint = Color.White)
             }
         }
 
+        // 2. Differentiator Strip: Input, D-Pad/Touchpad Toggle, Screen Mirroring (Cast)
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            SmallPillButton(icon = Icons.Default.Input, label = "외부입력") {
+            SmallPillButton(icon = Icons.Default.Input, label = "Source") {
                 triggerKey(TvKeyCode.TV_INPUT)
             }
 
             Row(
                 modifier = Modifier
                     .clip(RoundedCornerShape(20.dp))
-                    .background(Color(0xFF1E1E1E))
+                    .background(Color(0xFF1E293B))
                     .padding(4.dp)
             ) {
-                ModeChip("방향키", !isTouchpadMode) { isTouchpadMode = false }
-                ModeChip("터치패드", isTouchpadMode) { isTouchpadMode = true }
+                ModeChip("D-Pad", !isTouchpadMode) {
+                    triggerHaptic()
+                    isTouchpadMode = false
+                }
+                ModeChip("Touchpad", isTouchpadMode) {
+                    triggerHaptic()
+                    isTouchpadMode = true
+                }
             }
 
-            SmallPillButton(icon = Icons.Default.Settings, label = "설정") {
-                triggerKey(TvKeyCode.SETTINGS)
+            SmallPillButton(icon = Icons.Default.Cast, label = "Cast") {
+                openScreenMirroring()
             }
         }
 
+        // 3. One-Touch OTT App Launchers (Netflix, YouTube, Prime Video, Disney+)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            OttApp.entries.forEach { app ->
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(36.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(app.accentColor).copy(alpha = 0.2f))
+                        .border(1.dp, Color(app.accentColor).copy(alpha = 0.6f), RoundedCornerShape(10.dp))
+                        .clickable {
+                            triggerHaptic()
+                            onLaunchOtt(app)
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = app.label,
+                        color = Color.White,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+
+        // 4. Center Navigation Pad (D-Pad or Swipe Touchpad)
         if (!isTouchpadMode) {
             DPadView(onKey = { triggerKey(it) })
         } else {
             TouchpadView(onKey = { triggerKey(it) })
         }
 
+        // 5. Primary Navigation Row (Back / Home / Mute)
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceEvenly
         ) {
-            CircleNavButton(Icons.AutoMirrored.Filled.ArrowBack, "뒤로") {
+            CircleNavButton(Icons.AutoMirrored.Filled.ArrowBack, "Back") {
                 triggerKey(TvKeyCode.BACK)
             }
-            CircleNavButton(Icons.Default.Home, "홈", isHighlighted = true) {
+            CircleNavButton(Icons.Default.Home, "Home", isHighlighted = true) {
                 triggerKey(TvKeyCode.HOME)
             }
-            CircleNavButton(Icons.AutoMirrored.Filled.VolumeOff, "음소거") {
+            CircleNavButton(Icons.AutoMirrored.Filled.VolumeOff, "Mute") {
                 triggerKey(TvKeyCode.MUTE)
             }
         }
 
+        // 6. Volume & Channel Rockers + Media Playback
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceEvenly,
@@ -498,35 +677,35 @@ fun RemoteControlScreen(
 
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 IconButton(
                     onClick = { triggerKey(TvKeyCode.MEDIA_PLAY_PAUSE) },
                     modifier = Modifier
-                        .size(56.dp)
+                        .size(54.dp)
                         .clip(CircleShape)
                         .background(Color(0xFF1E293B))
                 ) {
-                    Icon(Icons.Default.PlayArrow, contentDescription = "재생/일시정지", tint = Color.White)
+                    Icon(Icons.Default.PlayArrow, contentDescription = "Play/Pause", tint = Color.White)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     IconButton(
                         onClick = { triggerKey(TvKeyCode.MEDIA_REWIND) },
                         modifier = Modifier
-                            .size(42.dp)
+                            .size(40.dp)
                             .clip(CircleShape)
-                            .background(Color(0xFF1E1E1E))
+                            .background(Color(0xFF1E293B))
                     ) {
-                        Icon(Icons.Default.FastRewind, contentDescription = "되감기", tint = Color.LightGray)
+                        Icon(Icons.Default.FastRewind, contentDescription = "Rewind", tint = Color.LightGray)
                     }
                     IconButton(
                         onClick = { triggerKey(TvKeyCode.MEDIA_FAST_FORWARD) },
                         modifier = Modifier
-                            .size(42.dp)
+                            .size(40.dp)
                             .clip(CircleShape)
-                            .background(Color(0xFF1E1E1E))
+                            .background(Color(0xFF1E293B))
                     ) {
-                        Icon(Icons.Default.FastForward, contentDescription = "빨리감기", tint = Color.LightGray)
+                        Icon(Icons.Default.FastForward, contentDescription = "Fast Forward", tint = Color.LightGray)
                     }
                 }
             }
@@ -543,12 +722,12 @@ fun RemoteControlScreen(
         var textInput by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { showKeyboardDialog = false },
-            title = { Text("TV로 텍스트 전송") },
+            title = { Text("Fast TV Keyboard") },
             text = {
                 OutlinedTextField(
                     value = textInput,
                     onValueChange = { textInput = it },
-                    label = { Text("검색어 또는 텍스트 입력") },
+                    label = { Text("Type search query or password...") },
                     singleLine = true
                 )
             },
@@ -557,12 +736,12 @@ fun RemoteControlScreen(
                     onSendText(textInput)
                     showKeyboardDialog = false
                 }) {
-                    Text("전송")
+                    Text("Send to TV")
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showKeyboardDialog = false }) {
-                    Text("닫기")
+                    Text("Close")
                 }
             }
         )
@@ -573,47 +752,47 @@ fun RemoteControlScreen(
 fun DPadView(onKey: (TvKeyCode) -> Unit) {
     Box(
         modifier = Modifier
-            .size(250.dp)
+            .size(236.dp)
             .clip(CircleShape)
             .background(
                 Brush.radialGradient(
-                    colors = listOf(Color(0xFF262626), Color(0xFF1A1A1A))
+                    colors = listOf(Color(0xFF1E293B), Color(0xFF0F172A))
                 )
             )
-            .border(1.dp, Color(0xFF333333), CircleShape),
+            .border(1.5.dp, Color(0xFF334155), CircleShape),
         contentAlignment = Alignment.Center
     ) {
         IconButton(
             onClick = { onKey(TvKeyCode.DPAD_UP) },
-            modifier = Modifier.align(Alignment.TopCenter).padding(top = 10.dp).size(56.dp)
+            modifier = Modifier.align(Alignment.TopCenter).padding(top = 8.dp).size(54.dp)
         ) {
-            Icon(Icons.Default.KeyboardArrowUp, contentDescription = "위", tint = Color.White, modifier = Modifier.size(36.dp))
+            Icon(Icons.Default.KeyboardArrowUp, contentDescription = "Up", tint = Color.White, modifier = Modifier.size(34.dp))
         }
 
         IconButton(
             onClick = { onKey(TvKeyCode.DPAD_DOWN) },
-            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp).size(56.dp)
+            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp).size(54.dp)
         ) {
-            Icon(Icons.Default.KeyboardArrowDown, contentDescription = "아래", tint = Color.White, modifier = Modifier.size(36.dp))
+            Icon(Icons.Default.KeyboardArrowDown, contentDescription = "Down", tint = Color.White, modifier = Modifier.size(34.dp))
         }
 
         IconButton(
             onClick = { onKey(TvKeyCode.DPAD_LEFT) },
-            modifier = Modifier.align(Alignment.CenterStart).padding(start = 10.dp).size(56.dp)
+            modifier = Modifier.align(Alignment.CenterStart).padding(start = 8.dp).size(54.dp)
         ) {
-            Icon(Icons.Default.KeyboardArrowLeft, contentDescription = "왼쪽", tint = Color.White, modifier = Modifier.size(36.dp))
+            Icon(Icons.Default.KeyboardArrowLeft, contentDescription = "Left", tint = Color.White, modifier = Modifier.size(34.dp))
         }
 
         IconButton(
             onClick = { onKey(TvKeyCode.DPAD_RIGHT) },
-            modifier = Modifier.align(Alignment.CenterEnd).padding(end = 10.dp).size(56.dp)
+            modifier = Modifier.align(Alignment.CenterEnd).padding(end = 8.dp).size(54.dp)
         ) {
-            Icon(Icons.Default.KeyboardArrowRight, contentDescription = "오른쪽", tint = Color.White, modifier = Modifier.size(36.dp))
+            Icon(Icons.Default.KeyboardArrowRight, contentDescription = "Right", tint = Color.White, modifier = Modifier.size(34.dp))
         }
 
         Box(
             modifier = Modifier
-                .size(88.dp)
+                .size(84.dp)
                 .clip(CircleShape)
                 .background(Color(0xFF334155))
                 .border(1.5.dp, Color(0xFF38BDF8), CircleShape)
@@ -634,10 +813,10 @@ fun TouchpadView(onKey: (TvKeyCode) -> Unit) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(250.dp)
+            .height(236.dp)
             .clip(RoundedCornerShape(28.dp))
-            .background(Color(0xFF1C1C1E))
-            .border(1.dp, Color(0xFF38BDF8).copy(alpha = 0.4f), RoundedCornerShape(28.dp))
+            .background(Color(0xFF1E293B))
+            .border(1.dp, Color(0xFF38BDF8).copy(alpha = 0.5f), RoundedCornerShape(28.dp))
             .pointerInput(Unit) {
                 detectTapGestures(
                     onTap = { onKey(TvKeyCode.DPAD_CENTER) }
@@ -671,7 +850,7 @@ fun TouchpadView(onKey: (TvKeyCode) -> Unit) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Icon(Icons.Default.TouchApp, contentDescription = null, tint = Color(0xFF38BDF8), modifier = Modifier.size(36.dp))
             Spacer(modifier = Modifier.height(8.dp))
-            Text("스와이프하여 이동 · 탭하여 선택", color = Color.Gray, fontSize = 13.sp)
+            Text("Swipe to Navigate · Tap to Select", color = Color(0xFF94A3B8), fontSize = 13.sp)
         }
     }
 }
@@ -699,7 +878,7 @@ fun SmallPillButton(icon: ImageVector, label: String, onClick: () -> Unit) {
     Row(
         modifier = Modifier
             .clip(RoundedCornerShape(16.dp))
-            .background(Color(0xFF1E1E1E))
+            .background(Color(0xFF1E293B))
             .clickable { onClick() }
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -715,9 +894,9 @@ fun CircleNavButton(icon: ImageVector, label: String, isHighlighted: Boolean = f
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
             modifier = Modifier
-                .size(58.dp)
+                .size(56.dp)
                 .clip(CircleShape)
-                .background(if (isHighlighted) Color(0xFF1E293B) else Color(0xFF1E1E1E))
+                .background(Color(0xFF1E293B))
                 .border(
                     width = if (isHighlighted) 1.dp else 0.dp,
                     color = if (isHighlighted) Color(0xFF38BDF8) else Color.Transparent,
@@ -726,10 +905,10 @@ fun CircleNavButton(icon: ImageVector, label: String, isHighlighted: Boolean = f
                 .clickable { onClick() },
             contentAlignment = Alignment.Center
         ) {
-            Icon(icon, contentDescription = label, tint = Color.White, modifier = Modifier.size(26.dp))
+            Icon(icon, contentDescription = label, tint = Color.White, modifier = Modifier.size(24.dp))
         }
         Spacer(modifier = Modifier.height(4.dp))
-        Text(label, color = Color.Gray, fontSize = 11.sp)
+        Text(label, color = Color(0xFF94A3B8), fontSize = 11.sp)
     }
 }
 
@@ -737,20 +916,20 @@ fun CircleNavButton(icon: ImageVector, label: String, isHighlighted: Boolean = f
 fun RockerControl(title: String, onUp: () -> Unit, onDown: () -> Unit) {
     Column(
         modifier = Modifier
-            .width(68.dp)
-            .height(148.dp)
-            .clip(RoundedCornerShape(34.dp))
-            .background(Color(0xFF1E1E1E))
-            .border(1.dp, Color(0xFF2C2C2C), RoundedCornerShape(34.dp)),
+            .width(66.dp)
+            .height(140.dp)
+            .clip(RoundedCornerShape(33.dp))
+            .background(Color(0xFF1E293B))
+            .border(1.dp, Color(0xFF334155), RoundedCornerShape(33.dp)),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.SpaceBetween
     ) {
-        IconButton(onClick = onUp, modifier = Modifier.padding(top = 6.dp)) {
-            Icon(Icons.Default.Add, contentDescription = "$title 올리기", tint = Color.White)
+        IconButton(onClick = onUp, modifier = Modifier.padding(top = 4.dp)) {
+            Icon(Icons.Default.Add, contentDescription = "$title Up", tint = Color.White)
         }
-        Text(title, color = Color.Gray, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-        IconButton(onClick = onDown, modifier = Modifier.padding(bottom = 6.dp)) {
-            Icon(Icons.Default.Remove, contentDescription = "$title 내리기", tint = Color.White)
+        Text(title, color = Color(0xFF94A3B8), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        IconButton(onClick = onDown, modifier = Modifier.padding(bottom = 4.dp)) {
+            Icon(Icons.Default.Remove, contentDescription = "$title Down", tint = Color.White)
         }
     }
 }

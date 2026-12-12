@@ -23,9 +23,9 @@ import javax.net.ssl.KeyManagerFactory
 
 class CertificateManager(private val context: Context) {
 
-    private val keyStoreFile = File(context.filesDir, "z_atv_remote_keystore.p12")
-    private val password = "zandroidtvremote".toCharArray()
-    private val alias = "atv_client_cert"
+    private val keyStoreFile = File(context.filesDir, "omni_remote_tv_keystore.p12")
+    private val password = "omniremotetv".toCharArray()
+    private val alias = "omni_tv_client_cert"
 
     fun getOrCreateClientCertificate(): Pair<X509Certificate, Array<KeyManager>> {
         val keyStore = KeyStore.getInstance("PKCS12")
@@ -57,7 +57,7 @@ class CertificateManager(private val context: Context) {
         val notAfter = Date(now + 3650L * 86400_000L)
 
         val serial = BigInteger(64, SecureRandom()).abs()
-        val dn = encodeName("ZAndroidTvRemote")
+        val dn = encodeName("OmniRemoteTV")
         val validity = encodeSequence(encodeUtcTime(notBefore) + encodeUtcTime(notAfter))
         val spki = keyPair.public.encoded
         val version = encodeContextExplicit(0, encodeInteger(BigInteger.valueOf(2)))

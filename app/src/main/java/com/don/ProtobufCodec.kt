@@ -70,6 +70,7 @@ object ProtobufCodec {
         return buffer
     }
 
+    // Pairing Protocol (Port 6467)
     fun buildPairingRequest(serviceName: String, clientName: String): ByteArray {
         val req = ByteArrayOutputStream().apply {
             writeStringField(this, 1, serviceName)
@@ -135,14 +136,15 @@ object ProtobufCodec {
         return frameMessage(msg)
     }
 
+    // Remote Control Protocol (Port 6466)
     fun buildRemoteConfigure(clientName: String, packageName: String): ByteArray {
         val deviceInfo = ByteArrayOutputStream().apply {
             writeStringField(this, 1, clientName)
-            writeStringField(this, 2, "DonDev")
+            writeStringField(this, 2, "OmniRemote")
             writeIntField(this, 3, 1)
             writeStringField(this, 4, "1")
             writeStringField(this, 5, packageName)
-            writeStringField(this, 6, "1.0.0")
+            writeStringField(this, 6, "2.0.0")
         }.toByteArray()
 
         val configure = ByteArrayOutputStream().apply {
@@ -210,6 +212,18 @@ object ProtobufCodec {
 
         val msg = ByteArrayOutputStream().apply {
             writeBytesField(this, 20, batchEdit)
+        }.toByteArray()
+        return frameMessage(msg)
+    }
+
+    // RemoteAppLinkLaunchRequest (field 90 in RemoteMessage) for One-Touch OTT App Launch
+    fun buildAppLinkLaunch(deepLinkUrl: String): ByteArray {
+        val launchReq = ByteArrayOutputStream().apply {
+            writeStringField(this, 1, deepLinkUrl)
+        }.toByteArray()
+
+        val msg = ByteArrayOutputStream().apply {
+            writeBytesField(this, 90, launchReq)
         }.toByteArray()
         return frameMessage(msg)
     }
