@@ -1,9 +1,16 @@
-# ZAndroidTvRemote (`com.don`)
+# OmniRemote TV (`v2.3.0` / Package: `com.don.omniremotetv`)
 
-Remote ATV 스타일의 Android TV 리모컨 앱 프로젝트입니다.
+Global Universal Wi-Fi Smart TV Remote Controller for Android.
 
-## GitHub Actions로 Android Studio 없이 APK 빌드하기
-1. GitHub에 새 저장소(Repository)를 생성합니다.
-2. 이 폴더 내부의 모든 파일(숨김 폴더 `.github` 포함)을 저장소에 업로드(Push)합니다.
-3. 저장소 상단 **`Actions`** 탭에서 자동 실행되는 **`Build Android APK`** 워크플로우가 완료될 때까지 약 2~3분 기다립니다.
-4. 완료된 실행 내역 하단의 **Artifacts > `ZAndroidTvRemote-debug-apk`**를 클릭하여 `.apk` 파일을 다운로드한 뒤 스마트폰에 설치합니다.
+## Package Structure (`v2.3.0`)
+- `.github/workflows/main.yml`: Automated GitHub Actions CI workflow building both `app-debug.apk` and Play Store `app-release.aab`.
+- `app/src/main/java/com/don/omniremotetv/`:
+  - `MainActivity.kt`: Compose Dark UI, reactive Pro/Rewarded state, `DisposableEffect` AdView lifecycle, In-App Review trigger (15th press), and built-in Privacy Policy dialog.
+  - `UniversalTvClient.kt`: Unified multi-platform engine supporting Android TV & Fire TV (TLS 6466/6467), Samsung Tizen (WSS 8002 token + WS 8001), LG webOS (SSAP 3000 + Pointer Input Socket), Roku (ECP 8060), and 4x auto-reconnect.
+  - `MultiProtocolDiscoveryManager.kt`: Simultaneous mDNS (`_androidtvremote2._tcp.`, `_googlecast._tcp.`, `_webostv._tcp.`) and SSDP multicast discovery.
+  - `MonetizationManager.kt`: Hybrid monetization (First-pairing grace period, 180s cooldown interstitial, 3/month rewarded 24h unlock, Google Play Billing v6 Lifetime Pro & Annual Pass).
+  - `CertificateManager.kt`, `ProtobufCodec.kt`, `TelemetryLogger.kt`, `TvModels.kt`: Core security, binary framing, diagnostics, and multi-platform key mappings.
+- `store_assets/`:
+  - `app_icon_512x512.png`: Exact 512x512 Google Play high-res icon.
+  - `feature_graphic_1024x500.png`: Exact 1024x500 Google Play feature banner.
+- `PRIVACY_POLICY.md` & `STORE_METADATA_ASO.md`: Google Play Console compliance and ASO listing documents.
