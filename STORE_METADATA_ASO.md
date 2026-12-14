@@ -6,10 +6,14 @@
 ## 2. Short Description (79 / 80 chars)
 `Universal Wi-Fi TV remote & screen cast controller for Android TV, Roku & more.`
 
-## 3. Full Description (Updated for v2.3.0 Full Multi-Platform Support)
+## 3. Full Description (Policy-Safe & ASO Optimized)
 Turn your Android phone into a fast, reliable universal Smart TV remote over Wi-Fi.
 
 Tired of losing your physical remote, replacing dead batteries, or dealing with laggy stock apps? OmniRemote TV connects instantly over your local Wi-Fi network with tactile haptic feedback, a smooth swipe touchpad, and fast phone keyboard typing.
+
+★ COMPATIBLE SMART TVs & STREAMING DEVICES (Wi-Fi)
+Compatible with most Wi-Fi Smart TVs and streaming boxes running Android TV, Google TV, Roku, webOS, or Tizen—including popular models from Sony, TCL, Hisense, Samsung, LG, Philips, and Chromecast.
+(Note: Both your phone and Smart TV must be connected to the same Wi-Fi network. Older non-smart TVs that require an infrared (IR) blaster are not supported.)
 
 ★ KEY FEATURES (v2.3.0)
 • Universal Wi-Fi Control: Automatically discovers and connects to Android TV, Google TV, Roku streaming players, Samsung Smart TVs (Tizen WSS/WS), LG Smart TVs (webOS SSAP), and Fire TV devices on the same Wi-Fi.
@@ -17,11 +21,11 @@ Tired of losing your physical remote, replacing dead batteries, or dealing with 
 • Fast Phone Keyboard Input: Type search queries, emails, and passwords using your phone's keyboard instead of clicking letter-by-letter on your TV screen.
 • 1-Tap Streaming App Shortcuts: Launch YouTube, Netflix, Prime Video, and Disney+ directly from your remote screen.
 • Quick Screen Cast Shortcut: Jump straight to wireless display mirroring to share photos and videos on the big screen.
-• Unified Auto-Reconnect & Quick Resume: Automatically recovers dropped Wi-Fi & WebSocket sessions across all TV brands and lets you reconnect with a single tap.
+• Unified Auto-Reconnect & Quick Resume: Automatically recovers dropped Wi-Fi & WebSocket sessions across supported TV platforms and lets you reconnect with a single tap.
 • Full Media & Volume Control: Dedicated volume rockers, channel switcher, mute, power, input source, and playback controls.
 
 ★ FAIR & TRANSPARENT PRICING
-Core remote functions (D-Pad, Volume, Channels, Home, Back, Keyboard) are 100% free to use. Want an ad-free experience and unlimited shortcuts? Upgrade once with Lifetime Pro—no expensive $40/year subscriptions.
+Core remote functions (D-Pad, Volume, Channels, Home, Back, Keyboard) are free to use. Want an ad-free experience and unlimited shortcuts? Upgrade once with Lifetime Pro—no expensive $40/year subscriptions.
 
 ★ HOW TO CONNECT
 1. Connect your Android phone and Smart TV to the same Wi-Fi network.
